@@ -223,7 +223,7 @@
   <div class="header-top">
     <div class="header-title">
       <h1>Straordinari & Reperibilità</h1>
-      <p>Serg. Magg. A. • Calendario Perpetuo</p>
+      <p id="headerSub">Calendario Perpetuo</p>
     </div>
     <select id="yearSelect" class="year-select"></select>
   </div>
@@ -409,6 +409,19 @@
       </div>
     </div>
     <div class="summary-box">
+      <h2>Nome e grado</h2>
+      <div class="form-group"><label>Compare nell'intestazione dell'app</label><input type="text" id="setName" maxlength="40" placeholder="Es. Serg. Magg. Rossi" autocomplete="name"></div>
+    </div>
+    <div class="summary-box">
+      <h2>Santo Patrono</h2>
+      <div class="days-row"><label><input type="checkbox" id="setPatronOn"> Considera il Patrono come giorno festivo</label></div>
+      <div class="set-grid">
+        <div class="form-group"><label>Giorno</label><input type="number" id="setPatronDay" min="1" max="31" inputmode="numeric"></div>
+        <div class="form-group"><label>Mese</label><select id="setPatronMonth" class="plain-select"></select></div>
+      </div>
+      <p class="hint">Predefinito 29 giugno (SS. Pietro e Paolo). Cambialo con la festa del tuo Comune.</p>
+    </div>
+    <div class="summary-box">
       <h2>Orario flessibile</h2>
       <div class="set-grid">
         <div class="form-group"><label>Ora inizio flex</label><input type="time" id="setFlexStart"></div>
@@ -512,9 +525,12 @@
 // TARIFFE E ALIQUOTE (modificabili da Impostazioni, salvate in localStorage)
 const DEFAULT_RATES = { ferDiu: 14.97, ferNot: 16.93, fesNot: 19.53, previdenza: 0.0915, irpef: 0.35 };
 const RATES = Object.assign({}, DEFAULT_RATES);
-let SETTINGS = { email: '' };
+let SETTINGS = { email: '', name: '' };
 // Orario flessibile predefinito (modificabile da Impostazioni; ogni giorno resta modificabile a mano)
 const DEFAULT_FLEX = { start: '07:00', end: '15:30', brk: 30, friStart: '07:00', friEnd: '11:00', days: [1, 3], from: 9, to: 4 };
+// Santo Patrono locale (modificabile da Impostazioni): giorno e mese, predefinito 29 giugno
+const DEFAULT_PATRON = { on: true, day: 29, month: 6 };
+const PATRON = Object.assign({}, DEFAULT_PATRON);
 const FLEX = { start: DEFAULT_FLEX.start, end: DEFAULT_FLEX.end, brk: DEFAULT_FLEX.brk, friStart: DEFAULT_FLEX.friStart, friEnd: DEFAULT_FLEX.friEnd, days: DEFAULT_FLEX.days.slice(), from: DEFAULT_FLEX.from, to: DEFAULT_FLEX.to };
 
 function loadSettings() {
@@ -524,6 +540,13 @@ function loadSettings() {
       if (typeof raw[k] === 'number' && isFinite(raw[k]) && raw[k] >= 0) RATES[k] = raw[k];
     });
     if (typeof raw.email === 'string') SETTINGS.email = raw.email;
+    if (typeof raw.name === 'string') SETTINGS.name = raw.name.slice(0, 40);
+    const pt = raw.patron;
+    if (pt && typeof pt === 'object') {
+      if (typeof pt.on === 'boolean') PATRON.on = pt.on;
+      if (Number.isInteger(pt.month) && pt.month >= 1 && pt.month <= 12) PATRON.month = pt.month;
+      if (Number.isInteger(pt.day) && pt.day >= 1 && pt.day <= 31) PATRON.day = pt.day;
+    }
     const fx = raw.flex;
     if (fx && typeof fx === 'object') {
       const okT = t => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t);
@@ -540,7 +563,8 @@ function loadSettings() {
 function saveSettings() {
   localStorage.setItem('sr_settings', JSON.stringify({
     ferDiu: RATES.ferDiu, ferNot: RATES.ferNot, fesNot: RATES.fesNot,
-    previdenza: RATES.previdenza, irpef: RATES.irpef, email: SETTINGS.email,
+    previdenza: RATES.previdenza, irpef: RATES.irpef, email: SETTINGS.email, name: SETTINGS.name,
+    patron: { on: PATRON.on, day: PATRON.day, month: PATRON.month },
     flex: { start: FLEX.start, end: FLEX.end, brk: FLEX.brk, friStart: FLEX.friStart, friEnd: FLEX.friEnd, days: FLEX.days, from: FLEX.from, to: FLEX.to }
   }));
 }
@@ -585,7 +609,6 @@ function isNationalOrLocalHoliday(dateObj) {
     '04-25', // Liberazione
     '05-01', // Festa Lavoratori
     '06-02', // Festa Repubblica
-    '06-29', // Santo Patrono (SS. Pietro e Paolo)
     '08-15', // Ferragosto
     '11-01', // Tutti i Santi
     '12-08', // Immacolata
@@ -593,6 +616,7 @@ function isNationalOrLocalHoliday(dateObj) {
     '12-26'  // Santo Stefano
   ];
   if (fixedHolidays.includes(key)) return true;
+  if (PATRON.on && m === PATRON.month && d === PATRON.day) return true;
 
   const easter = getEasterDate(y);
   const easterMonday = new Date(easter);
@@ -1314,6 +1338,9 @@ function applyRateLabels() {
   });
 }
 function applyFlexLabels() {
+  const sub = document.getElementById('headerSub');
+  if (sub) sub.textContent = (SETTINGS.name ? SETTINGS.name + ' • ' : '') + 'Calendario Perpetuo';
+  document.title = 'Straordinari & Reperibilità' + (SETTINGS.name ? ' - ' + SETTINGS.name : '');
   const lab = `${FLEX.start}-${FLEX.end}`;
   const b = document.getElementById('presetFlexBtn');
   if (b) b.innerHTML = 'Flex<br>' + lab;
@@ -1333,8 +1360,17 @@ function fillFlexForm() {
   document.getElementById('setFlexFrom').value = FLEX.from;
   document.getElementById('setFlexTo').value = FLEX.to;
 }
+function fillPatronForm() {
+  const sel = document.getElementById('setPatronMonth');
+  if (!sel.options.length) MESI.forEach((nome, i) => { const o = document.createElement('option'); o.value = i + 1; o.textContent = nome; sel.appendChild(o); });
+  document.getElementById('setPatronOn').checked = PATRON.on;
+  document.getElementById('setPatronDay').value = PATRON.day;
+  sel.value = PATRON.month;
+}
 function fillSettingsForm() {
+  document.getElementById('setName').value = SETTINGS.name;
   fillFlexForm();
+  fillPatronForm();
   document.getElementById('setFerDiu').value = RATES.ferDiu;
   document.getElementById('setFerNot').value = RATES.ferNot;
   document.getElementById('setFesNot').value = RATES.fesNot;
@@ -1369,16 +1405,25 @@ document.getElementById('saveSettingsBtn').addEventListener('click', () => {
   FLEX.days = Array.from(document.querySelectorAll('.flexDay')).filter(c => c.checked).map(c => Number(c.value));
   FLEX.from = Number(document.getElementById('setFlexFrom').value);
   FLEX.to = Number(document.getElementById('setFlexTo').value);
+  const pDay = parseInt(document.getElementById('setPatronDay').value, 10);
+  const pMonth = parseInt(document.getElementById('setPatronMonth').value, 10);
+  const pDim = new Date(2024, pMonth, 0).getDate(); // giorni del mese (anno bisestile)
+  if (!isFinite(pDay) || !isFinite(pMonth) || pDay < 1 || pDay > pDim) {
+    showSettingsMsg('Santo Patrono non valido: controlla giorno e mese.', false); return;
+  }
+  PATRON.on = document.getElementById('setPatronOn').checked; PATRON.day = pDay; PATRON.month = pMonth;
   RATES.ferDiu = v.ferDiu; RATES.ferNot = v.ferNot; RATES.fesNot = v.fesNot;
   RATES.previdenza = v.prev / 100; RATES.irpef = v.irpef / 100;
   SETTINGS.email = email;
+  SETTINGS.name = document.getElementById('setName').value.trim().slice(0, 40);
   saveSettings(); applyRateLabels(); applyFlexLabels(); refreshAll();
   showSettingsMsg('Impostazioni salvate.', true);
 });
 document.getElementById('defaultSettingsBtn').addEventListener('click', () => {
-  if (!confirm("Ripristinare tariffe, aliquote e orario flessibile predefiniti? (l'email resta)")) return;
+  if (!confirm("Ripristinare tariffe, aliquote, patrono e orario flessibile predefiniti? (l'email resta)")) return;
   Object.assign(RATES, DEFAULT_RATES);
   Object.assign(FLEX, DEFAULT_FLEX, { days: DEFAULT_FLEX.days.slice() });
+  Object.assign(PATRON, DEFAULT_PATRON);
   saveSettings(); fillSettingsForm(); applyRateLabels(); applyFlexLabels(); refreshAll();
   showSettingsMsg('Valori predefiniti ripristinati.', true);
 });
