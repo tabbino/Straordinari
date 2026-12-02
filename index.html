@@ -27,10 +27,10 @@
     background: var(--bg); color: var(--text);
     padding-bottom: 80px;
   }
+  .topbar { position: sticky; top: 0; z-index: 20; box-shadow: 0 2px 8px rgba(0,0,0,0.15); }
   header {
     background: var(--primary); color: #fff;
-    padding: 14px 16px; position: sticky; top: 0; z-index: 20;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    padding: 8px 14px 8px;
   }
   .header-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .header-title h1 { margin: 0; font-size: 16px; font-weight: 700; }
@@ -43,7 +43,7 @@
 
   .month-nav {
     display: flex; align-items: center; justify-content: space-between;
-    margin-top: 12px; background: rgba(255,255,255,0.12); border-radius: 10px; padding: 4px;
+    margin-top: 6px; background: rgba(255,255,255,0.12); border-radius: 10px; padding: 2px;
   }
   .month-nav button {
     background: transparent; border: none; color: #fff; font-size: 18px;
@@ -57,7 +57,6 @@
 
   .tabs {
     display: flex; background: #fff; border-bottom: 1px solid var(--border);
-    position: sticky; top: 96px; z-index: 15;
   }
   .tab {
     flex: 1; text-align: center; padding: 12px 6px; font-size: 13px; font-weight: 600;
@@ -203,7 +202,7 @@
   .btn-danger { background: #fee2e2; color: #b91c1c; }
   .set-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
   .hint { font-size: 11px; color: var(--muted); margin: 8px 0 0; }
-  .tab { font-size: 12px; padding: 12px 2px; }
+  .tab { font-size: 12px; padding: 9px 2px; }
   .rep-title { font-size: 12px; font-weight: 700; text-transform: uppercase; color: var(--primary); margin: 10px 0 4px; }
   .rep-line { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--border); }
   .rep-line span { color: var(--muted); }
@@ -219,10 +218,37 @@
   .tag-recup { background: #fef3c7; color: #92400e; }
   .pill-leave { font-size: 12px; font-weight: 700; color: #166534; background: #dcfce7; padding: 2px 7px; border-radius: 6px; }
   .pill-def { font-size: 12px; font-weight: 700; color: #b45309; background: #fef3c7; padding: 2px 7px; border-radius: 6px; }
+  .view-toggle { display: flex; gap: 6px; margin-bottom: 8px; }
+  .vt { flex: 1; padding: 7px 4px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--muted); font-size: 12px; font-weight: 700; cursor: pointer; }
+  .vt.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .cal-dow { text-align: center; font-size: 10px; font-weight: 700; color: var(--muted); padding: 2px 0; }
+  .cal-empty { min-height: 1px; }
+  .cal-cell { position: relative; background: var(--card); border: 1px solid var(--border); border-radius: 7px; padding: 3px 3px 4px; min-height: 60px; cursor: pointer; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+  .cal-cell:active { transform: scale(0.97); }
+  .cal-cell.wk { background: #f8fafc; }
+  .cal-cell.hol { background: #fef2f2; border-color: #fecaca; }
+  .cal-cell.leave { background: #f0fdf4; border-color: #bbf7d0; }
+  .cal-cell.recup { background: #fffbeb; border-color: #fde68a; }
+  .cal-cell.today { outline: 2px solid var(--primary); outline-offset: -1px; }
+  .cal-cell.mod::after { content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .cal-num { font-size: 12px; font-weight: 700; line-height: 1; }
+  .cal-cell.hol .cal-num { color: #b91c1c; }
+  .cal-tags { display: flex; flex-wrap: wrap; gap: 2px; }
+  .cb { font-size: 9px; font-weight: 800; line-height: 1; padding: 2px 3px; border-radius: 4px; }
+  .cb-f { background: #dbeafe; color: #1e40af; }
+  .cb-r { background: #ede9fe; color: #5b21b6; }
+  .cb-l { background: #dcfce7; color: #166534; }
+  .cb-c { background: #fef3c7; color: #92400e; }
+  .cal-val { font-size: 10px; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+  .cal-val.v-str { color: var(--primary); }
+  .cal-val.v-def { color: #b45309; }
+  .cal-legend { margin-top: 8px; font-size: 10px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
 </style>
 </head>
 <body>
 
+<div class="topbar">
 <header>
   <div class="header-top">
     <div class="header-title">
@@ -257,10 +283,15 @@
   <div class="tab" data-tab="annualView">Annuale & Export</div>
   <div class="tab" data-tab="settingsView">Impostazioni</div>
 </div>
+</div>
 
 <div class="container">
   <!-- TAB 1: GIORNI -->
   <div id="daysView" class="view active">
+    <div class="view-toggle">
+      <button type="button" class="vt active" id="viewGridBtn">Calendario</button>
+      <button type="button" class="vt" id="viewListBtn">Elenco</button>
+    </div>
     <div id="daysList"></div>
     <div id="monthReport"></div>
   </div>
@@ -608,8 +639,8 @@ function calcNetto(lordo) {
 const GIORNI_SETT = ['Domenica', 'Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato'];
 const MESI = ['Gennaio', 'Febbraio', 'Marzo', 'Aprile', 'Maggio', 'Giugno', 'Luglio', 'Agosto', 'Settembre', 'Ottobre', 'Novembre', 'Dicembre'];
 
-let currentYear = 2027;
-let currentMonth = 0;
+let currentYear = new Date().getFullYear();
+let currentMonth = new Date().getMonth();
 let editingDateStr = null;
 
 // Calcolo Pasqua (algoritmo gregoriano)
@@ -891,7 +922,77 @@ function computeDayMetrics(dateObj, customCfg = null) {
   };
 }
 
+let dayViewMode = 'grid';
+try { dayViewMode = (localStorage.getItem('sr_view') === 'list') ? 'list' : 'grid'; } catch (e) {}
+
+function fmtShort(min) {
+  const a = Math.round(Math.abs(min));
+  return Math.floor(a / 60) + ':' + String(a % 60).padStart(2, '0');
+}
+
+function renderDaysGrid() {
+  const container = document.getElementById('daysList');
+  container.innerHTML = '';
+  const dim = new Date(currentYear, currentMonth + 1, 0).getDate();
+  const lead = (new Date(currentYear, currentMonth, 1).getDay() + 6) % 7; // settimana da lunedì
+  const today = new Date();
+  const grid = document.createElement('div');
+  grid.className = 'cal-grid';
+
+  ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].forEach(n => {
+    const h = document.createElement('div');
+    h.className = 'cal-dow';
+    h.textContent = n;
+    grid.appendChild(h);
+  });
+  for (let i = 0; i < lead; i++) {
+    const e = document.createElement('div');
+    e.className = 'cal-empty';
+    grid.appendChild(e);
+  }
+
+  for (let d = 1; d <= dim; d++) {
+    const dateObj = new Date(currentYear, currentMonth, d);
+    const m = computeDayMetrics(dateObj);
+    const dow = dateObj.getDay();
+    const isWk = (dow === 0 || dow === 6);
+    const isToday = today.getFullYear() === currentYear && today.getMonth() === currentMonth && today.getDate() === d;
+
+    const cell = document.createElement('div');
+    cell.className = 'cal-cell' + (m.cfg.hol ? ' hol' : (isWk ? ' wk' : '')) +
+      (m.dayType === 'leave' ? ' leave' : '') + (m.dayType === 'recup' ? ' recup' : '') +
+      (m.cfg.modified ? ' mod' : '') + (isToday ? ' today' : '');
+
+    let tags = '';
+    if (m.dayType === 'leave') tags += `<span class="cb cb-l">${m.cfg.leaveKind === '937' ? 'L937' : 'LIC'}</span>`;
+    if (m.dayType === 'recup') tags += `<span class="cb cb-c">REC</span>`;
+    if (m.cfg.flex) tags += `<span class="cb cb-f">F</span>`;
+    if (m.cfg.rep) tags += `<span class="cb cb-r">R</span>`;
+
+    let vals = '';
+    if (m.strTot > 0) vals += `<div class="cal-val v-str">+${fmtShort(m.strTot)}</div>`;
+    if (m.deficitMin > 0) vals += `<div class="cal-val v-def">-${fmtShort(m.deficitMin)}</div>`;
+
+    cell.innerHTML = `<div class="cal-num">${d}</div><div class="cal-tags">${tags}</div>${vals}`;
+    cell.addEventListener('click', () => openDayModal(dateObj));
+    grid.appendChild(cell);
+  }
+  container.appendChild(grid);
+
+  const legend = document.createElement('div');
+  legend.className = 'cal-legend';
+  legend.innerHTML = '<span><b>F</b> flex</span><span><b>R</b> reperibilità</span><span><b>LIC</b> licenza</span><span><b>REC</b> recupero</span><span style="color:var(--primary)"><b>+</b> straordinario</span><span style="color:#b45309"><b>-</b> ore scalate</span>';
+  container.appendChild(legend);
+}
+
 function renderDaysList() {
+  const g = document.getElementById('viewGridBtn'), l = document.getElementById('viewListBtn');
+  if (g) g.classList.toggle('active', dayViewMode === 'grid');
+  if (l) l.classList.toggle('active', dayViewMode === 'list');
+  if (dayViewMode === 'grid') renderDaysGrid(); else renderDaysListView();
+}
+
+function renderDaysListView() {
   const container = document.getElementById('daysList');
   container.innerHTML = '';
   const daysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
@@ -1347,6 +1448,7 @@ yearSel.addEventListener('change', (e) => {
 });
 
 const monthSel = document.getElementById('monthSelect');
+monthSel.value = currentMonth;
 monthSel.addEventListener('change', (e) => {
   currentMonth = Number(e.target.value);
   refreshAll();
@@ -1448,6 +1550,14 @@ document.getElementById('resetYearBtn').addEventListener('click', () => {
     refreshAll();
   }
 });
+
+function setDayView(mode) {
+  dayViewMode = mode;
+  try { localStorage.setItem('sr_view', mode); } catch (e) {}
+  renderDaysList();
+}
+document.getElementById('viewGridBtn').addEventListener('click', () => setDayView('grid'));
+document.getElementById('viewListBtn').addEventListener('click', () => setDayView('list'));
 
 function refreshAll() {
   renderDaysList();
