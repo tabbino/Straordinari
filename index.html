@@ -413,15 +413,17 @@
       <div class="set-grid">
         <div class="form-group"><label>Ora inizio flex</label><input type="time" id="setFlexStart"></div>
         <div class="form-group"><label>Ora fine flex</label><input type="time" id="setFlexEnd"></div>
-        <div class="form-group"><label>Pausa (min)</label><input type="number" id="setFlexBrk" min="0" max="180" step="5" inputmode="numeric"></div>
         <div class="form-group"><label>Giorni flessibili</label>
           <div class="days-row">
             <label><input type="checkbox" class="flexDay" value="1"> Lun</label>
             <label><input type="checkbox" class="flexDay" value="2"> Mar</label>
             <label><input type="checkbox" class="flexDay" value="3"> Mer</label>
             <label><input type="checkbox" class="flexDay" value="4"> Gio</label>
+            <label><input type="checkbox" class="flexDay" value="5"> Ven</label>
           </div>
         </div>
+        <div class="form-group"><label>Venerdì: ora inizio flex</label><input type="time" id="setFriStart"></div>
+        <div class="form-group"><label>Venerdì: ora fine flex</label><input type="time" id="setFriEnd"></div>
         <div class="form-group"><label>Dal mese</label><select id="setFlexFrom" class="plain-select"></select></div>
         <div class="form-group"><label>Al mese</label><select id="setFlexTo" class="plain-select"></select></div>
       </div>
@@ -471,6 +473,13 @@
     <div class="toggles">
       <label class="toggle-item">
         <div>
+          <span>Scala pausa pranzo (30 min)</span>
+          <small>Toglie 30 minuti dal conteggio, utile se resti oltre il turno</small>
+        </div>
+        <input type="checkbox" id="chkLunch">
+      </label>
+      <label class="toggle-item">
+        <div>
           <span>Orario Flessibile (Flex)</span>
           <small id="flexHint">Turno ordinario 07:00 - 15:30</small>
         </div>
@@ -505,8 +514,8 @@ const DEFAULT_RATES = { ferDiu: 14.97, ferNot: 16.93, fesNot: 19.53, previdenza:
 const RATES = Object.assign({}, DEFAULT_RATES);
 let SETTINGS = { email: '' };
 // Orario flessibile predefinito (modificabile da Impostazioni; ogni giorno resta modificabile a mano)
-const DEFAULT_FLEX = { start: '07:00', end: '15:30', brk: 30, days: [1, 3], from: 9, to: 4 };
-const FLEX = { start: DEFAULT_FLEX.start, end: DEFAULT_FLEX.end, brk: DEFAULT_FLEX.brk, days: DEFAULT_FLEX.days.slice(), from: DEFAULT_FLEX.from, to: DEFAULT_FLEX.to };
+const DEFAULT_FLEX = { start: '07:00', end: '15:30', brk: 30, friStart: '07:00', friEnd: '11:00', days: [1, 3], from: 9, to: 4 };
+const FLEX = { start: DEFAULT_FLEX.start, end: DEFAULT_FLEX.end, brk: DEFAULT_FLEX.brk, friStart: DEFAULT_FLEX.friStart, friEnd: DEFAULT_FLEX.friEnd, days: DEFAULT_FLEX.days.slice(), from: DEFAULT_FLEX.from, to: DEFAULT_FLEX.to };
 
 function loadSettings() {
   try {
@@ -520,8 +529,9 @@ function loadSettings() {
       const okT = t => typeof t === 'string' && /^\d{2}:\d{2}$/.test(t);
       if (okT(fx.start)) FLEX.start = fx.start;
       if (okT(fx.end)) FLEX.end = fx.end;
-      if (typeof fx.brk === 'number' && fx.brk >= 0 && fx.brk <= 180) FLEX.brk = fx.brk;
-      if (Array.isArray(fx.days)) FLEX.days = fx.days.filter(d => [1,2,3,4].includes(d));
+      if (okT(fx.friStart)) FLEX.friStart = fx.friStart;
+      if (okT(fx.friEnd)) FLEX.friEnd = fx.friEnd;
+      if (Array.isArray(fx.days)) FLEX.days = fx.days.filter(d => [1,2,3,4,5].includes(d));
       if (Number.isInteger(fx.from) && fx.from >= 0 && fx.from <= 11) FLEX.from = fx.from;
       if (Number.isInteger(fx.to) && fx.to >= 0 && fx.to <= 11) FLEX.to = fx.to;
     }
@@ -531,7 +541,7 @@ function saveSettings() {
   localStorage.setItem('sr_settings', JSON.stringify({
     ferDiu: RATES.ferDiu, ferNot: RATES.ferNot, fesNot: RATES.fesNot,
     previdenza: RATES.previdenza, irpef: RATES.irpef, email: SETTINGS.email,
-    flex: { start: FLEX.start, end: FLEX.end, brk: FLEX.brk, days: FLEX.days, from: FLEX.from, to: FLEX.to }
+    flex: { start: FLEX.start, end: FLEX.end, brk: FLEX.brk, friStart: FLEX.friStart, friEnd: FLEX.friEnd, days: FLEX.days, from: FLEX.from, to: FLEX.to }
   }));
 }
 loadSettings();
@@ -616,7 +626,15 @@ function getDefaultDayConfig(dateObj) {
       modified: false
     };
   }
+  // Giorni e periodo flessibili scelti in Impostazioni (predefinito: lun e mer da ottobre a maggio)
+  const isFlexPeriod = (FLEX.from <= FLEX.to)
+    ? (month >= FLEX.from && month <= FLEX.to)
+    : (month >= FLEX.from || month <= FLEX.to);
   if (dow === 5) {
+    // Venerdì: turno corto di 4 ore, senza pausa; se Flex usa il suo orario dedicato
+    if (FLEX.days.includes(5) && isFlexPeriod) {
+      return { flex: true, rep: false, hol: false, start: FLEX.friStart, end: FLEX.friEnd, brk: 0, modified: false };
+    }
     return {
       flex: false,
       rep: false,
@@ -627,10 +645,6 @@ function getDefaultDayConfig(dateObj) {
       modified: false
     };
   }
-  // Giorni e periodo flessibili scelti in Impostazioni (predefinito: lun e mer da ottobre a maggio)
-  const isFlexPeriod = (FLEX.from <= FLEX.to)
-    ? (month >= FLEX.from && month <= FLEX.to)
-    : (month >= FLEX.from || month <= FLEX.to);
   if (FLEX.days.includes(dow) && isFlexPeriod) {
     return {
       flex: true,
@@ -1054,6 +1068,7 @@ function openDayModal(dateObj) {
 
 function updateLivePreview() {
   if (!editingDateStr) return;
+  document.getElementById('chkLunch').checked = (Number(document.getElementById('inBreak').value) || 0) > 0;
   const [y, m, d] = editingDateStr.split('-').map(Number);
   const dateObj = new Date(y, m - 1, d);
 
@@ -1098,9 +1113,10 @@ document.querySelectorAll('.preset-btn').forEach(btn => {
       document.getElementById('chkFlex').checked = false;
       document.getElementById('chkHol').checked = false;
     } else if (p === 'flex') {
-      document.getElementById('inStart').value = FLEX.start;
-      document.getElementById('inEnd').value = FLEX.end;
-      document.getElementById('inBreak').value = FLEX.brk;
+      const isFri = editingDateStr && new Date(editingDateStr + 'T12:00:00').getDay() === 5;
+      document.getElementById('inStart').value = isFri ? FLEX.friStart : FLEX.start;
+      document.getElementById('inEnd').value = isFri ? FLEX.friEnd : FLEX.end;
+      document.getElementById('inBreak').value = isFri ? 0 : FLEX.brk;
       document.getElementById('chkFlex').checked = true;
       document.getElementById('chkHol').checked = false;
     } else if (p === 'fri') {
@@ -1122,6 +1138,11 @@ document.querySelectorAll('.preset-btn').forEach(btn => {
 ['inStart', 'inEnd', 'inBreak', 'chkFlex', 'chkRep', 'chkHol'].forEach(id => {
   document.getElementById(id).addEventListener('change', updateLivePreview);
   document.getElementById(id).addEventListener('input', updateLivePreview);
+});
+
+document.getElementById('chkLunch').addEventListener('change', (e) => {
+  document.getElementById('inBreak').value = e.target.checked ? 30 : 0;
+  updateLivePreview();
 });
 
 document.getElementById('saveDayBtn').addEventListener('click', () => {
@@ -1302,7 +1323,8 @@ function applyFlexLabels() {
 function fillFlexForm() {
   document.getElementById('setFlexStart').value = FLEX.start;
   document.getElementById('setFlexEnd').value = FLEX.end;
-  document.getElementById('setFlexBrk').value = FLEX.brk;
+  document.getElementById('setFriStart').value = FLEX.friStart;
+  document.getElementById('setFriEnd').value = FLEX.friEnd;
   document.querySelectorAll('.flexDay').forEach(c => { c.checked = FLEX.days.includes(Number(c.value)); });
   ['setFlexFrom', 'setFlexTo'].forEach(id => {
     const sel = document.getElementById(id);
@@ -1337,11 +1359,13 @@ document.getElementById('saveSettingsBtn').addEventListener('click', () => {
   }
   const fStart = document.getElementById('setFlexStart').value;
   const fEnd = document.getElementById('setFlexEnd').value;
-  const fBrk = parseInt(document.getElementById('setFlexBrk').value, 10);
-  if (!/^\d{2}:\d{2}$/.test(fStart) || !/^\d{2}:\d{2}$/.test(fEnd) || !isFinite(fBrk) || fBrk < 0 || fBrk > 180) {
-    showSettingsMsg('Orario flessibile non valido: controlla inizio, fine e pausa.', false); return;
+  const frS = document.getElementById('setFriStart').value;
+  const frE = document.getElementById('setFriEnd').value;
+  if (!/^\d{2}:\d{2}$/.test(fStart) || !/^\d{2}:\d{2}$/.test(fEnd) || !/^\d{2}:\d{2}$/.test(frS) || !/^\d{2}:\d{2}$/.test(frE)) {
+    showSettingsMsg('Orario flessibile non valido: controlla gli orari di inizio e fine.', false); return;
   }
-  FLEX.start = fStart; FLEX.end = fEnd; FLEX.brk = fBrk;
+  FLEX.start = fStart; FLEX.end = fEnd; FLEX.brk = 30; // pausa fissa 30 min
+  FLEX.friStart = frS; FLEX.friEnd = frE;
   FLEX.days = Array.from(document.querySelectorAll('.flexDay')).filter(c => c.checked).map(c => Number(c.value));
   FLEX.from = Number(document.getElementById('setFlexFrom').value);
   FLEX.to = Number(document.getElementById('setFlexTo').value);
