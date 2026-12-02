@@ -244,6 +244,13 @@
   .cal-val.v-str { color: var(--primary); }
   .cal-val.v-def { color: #b45309; }
   .cal-legend { margin-top: 8px; font-size: 10px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  .extra-box { margin: 0 0 12px; padding: 10px; border: 1px dashed #cbd5e1; border-radius: 10px; background: #f8fafc; }
+  .extra-title { font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 8px; }
+  .extra-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; margin-bottom: 8px; }
+  .extra-row input { padding: 9px 8px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 15px; font-weight: 600; width: 100%; background: #fff; }
+  .btn-del-extra { width: 36px; height: 40px; border: 1px solid #fecaca; background: #fef2f2; color: #b91c1c; border-radius: 8px; font-size: 18px; cursor: pointer; }
+  .btn-add-extra { width: 100%; padding: 8px; border: 1px dashed var(--primary); background: #fff; color: var(--primary); border-radius: 8px; font-weight: 700; font-size: 12px; cursor: pointer; }
+  .cb-i { background: #ffe4e6; color: #9f1239; }
 </style>
 </head>
 <body>
@@ -553,6 +560,12 @@
       </div>
     </div>
 
+    <div class="extra-box" id="extraBox">
+      <div class="extra-title">Rientri nella giornata (tutte le ore sono straordinario)</div>
+      <div id="extraRows"></div>
+      <button type="button" class="btn-add-extra" id="addExtraBtn">+ Aggiungi un altro rientro</button>
+    </div>
+
     <div class="toggles">
       <label class="toggle-item">
         <div>
@@ -831,48 +844,73 @@ function computeDayMetrics(dateObj, customCfg = null) {
 
   const sMin = (isLeave || isRecup) ? null : timeToMin(cfg.start);
   let eMin = (isLeave || isRecup) ? null : timeToMin(cfg.end);
-  if (sMin !== null && eMin !== null) {
-    if (eMin <= sMin) eMin += 1440; // attraversa mezzanotte
-    const rawSpan = eMin - sMin;
-    workedMin = Math.max(0, rawSpan - (Number(cfg.brk) || 0));
+  const mainValid = sMin !== null && eMin !== null;
 
-    if (workedMin > ordMin) {
-      // Calcoliamo minuto per minuto le fasce oltre l'orario ordinario
-      // La pausa viene scalata dalle ore ordinarie/diurne iniziali
+  // Classifica un minuto di straordinario nella fascia giusta (diurno/notturno, feriale/festivo)
+  const holCache = {};
+  const classify = (m) => {
+    const dayOffset = Math.floor(m / 1440);
+    const modMin = m % 1440;
+    const isNight = (modMin >= 1320 || modMin < 360); // 22:00 - 06:00
+    let curIsHoliday = isSunOrHol;
+    if (dayOffset > 0) {
+      if (holCache[dayOffset] === undefined) {
+        const dNext = new Date(dateObj);
+        dNext.setDate(dateObj.getDate() + dayOffset);
+        const nCfg = getDayData(dNext);
+        holCache[dayOffset] = (dNext.getDay() === 0 || nCfg.hol);
+      }
+      curIsHoliday = holCache[dayOffset];
+    }
+    if (curIsHoliday) {
+      if (isNight) strFesNot++;
+      else strFerNot++; // Festivo diurno = fascia 16.93
+    } else {
+      if (isNight) strFerNot++; // Feriale notturno = fascia 16.93
+      else strFerDiu++; // Feriale diurno = fascia 14.97
+    }
+  };
+
+  // Turno principale: la pausa e le ore ordinarie si scalano dall'inizio, il resto è straordinario
+  const covered = new Set();
+  let mainWorked = 0;
+  if (mainValid) {
+    if (eMin <= sMin) eMin += 1440; // attraversa mezzanotte
+    mainWorked = Math.max(0, eMin - sMin - (Number(cfg.brk) || 0));
+    for (let m = sMin; m < eMin; m++) covered.add(m);
+    if (mainWorked > ordMin) {
       let ordToConsume = ordMin + (Number(cfg.brk) || 0);
       for (let m = sMin; m < eMin; m++) {
-        if (ordToConsume > 0) {
-          ordToConsume--;
-          continue;
-        }
-        const dayOffset = Math.floor(m / 1440);
-        const modMin = m % 1440;
-        const isNight = (modMin >= 1320 || modMin < 360); // 22:00 - 06:00
-
-        let curIsHoliday = isSunOrHol;
-        if (dayOffset > 0) {
-          const dNext = new Date(dateObj);
-          dNext.setDate(dateObj.getDate() + dayOffset);
-          const nCfg = getDayData(dNext);
-          curIsHoliday = (dNext.getDay() === 0 || nCfg.hol);
-        }
-
-        if (curIsHoliday) {
-          if (isNight) strFesNot++;
-          else strFerNot++; // Festivo diurno = fascia 16.93
-        } else {
-          if (isNight) strFerNot++; // Feriale notturno = fascia 16.93
-          else strFerDiu++; // Feriale diurno = fascia 14.97
-        }
+        if (ordToConsume > 0) { ordToConsume--; continue; }
+        classify(m);
       }
     }
   }
+
+  // Rientri: tutte le ore sono straordinario, classificate per fascia oraria
+  // (i minuti già compresi nel turno principale o in un altro rientro non si contano due volte)
+  let extraWorked = 0;
+  if (!isLeave && !isRecup && Array.isArray(cfg.extra)) {
+    cfg.extra.forEach(iv => {
+      const s2 = timeToMin(iv && iv.start);
+      let e2 = timeToMin(iv && iv.end);
+      if (s2 === null || e2 === null) return;
+      if (e2 <= s2) e2 += 1440; // attraversa mezzanotte
+      for (let m = s2; m < e2; m++) {
+        if (covered.has(m)) continue;
+        covered.add(m);
+        extraWorked++;
+        classify(m);
+      }
+    });
+  }
+  workedMin = mainWorked + extraWorked;
 
   // Ore in meno rispetto all'orario ordinario (o recupero dell'intera giornata): da scalare dallo straordinario
   let deficitMin = 0;
   if (ordMin > 0) {
     if (isRecup) deficitMin = ordMin;
-    else if (!isLeave && sMin !== null && eMin !== null && workedMin < ordMin) deficitMin = ordMin - workedMin;
+    else if (!isLeave && mainValid && mainWorked < ordMin) deficitMin = ordMin - mainWorked;
   }
 
   // 2. REPERIBILITÀ (Turno 08:00 - 08:00, 1h ogni 12h)
@@ -921,6 +959,7 @@ function computeDayMetrics(dateObj, customCfg = null) {
     cfg,
     dayType,
     deficitMin,
+    extraWorked,
     leaveCounted: isLeave && ordMin > 0,
     recupCounted: isRecup && ordMin > 0,
     nextIsFlex,
@@ -983,6 +1022,7 @@ function renderDaysGrid() {
     if (m.dayType === 'recup') tags += `<span class="cb cb-c">REC</span>`;
     if (m.cfg.flex) tags += `<span class="cb cb-f">F</span>`;
     if (m.cfg.rep) tags += `<span class="cb cb-r">R</span>`;
+    if (m.extraWorked > 0) tags += `<span class="cb cb-i">RIE</span>`;
 
     let vals = '';
     if (m.strTot > 0) vals += `<div class="cal-val v-str">+${fmtShort(m.strTot)}</div>`;
@@ -996,7 +1036,7 @@ function renderDaysGrid() {
 
   const legend = document.createElement('div');
   legend.className = 'cal-legend';
-  legend.innerHTML = '<span><b>F</b> flex</span><span><b>R</b> reperibilità</span><span><b>LIC</b> licenza</span><span><b>REC</b> recupero</span><span style="color:var(--primary)"><b>+</b> straordinario</span><span style="color:#b45309"><b>-</b> ore scalate</span>';
+  legend.innerHTML = '<span><b>F</b> flex</span><span><b>R</b> reperibilità</span><span><b>LIC</b> licenza</span><span><b>REC</b> recupero</span><span><b>RIE</b> rientri</span><span style="color:var(--primary)"><b>+</b> straordinario</span><span style="color:#b45309"><b>-</b> ore scalate</span>';
   container.appendChild(legend);
 }
 
@@ -1040,6 +1080,9 @@ function renderDaysListView() {
       ? `${m.cfg.start} - ${m.cfg.end} (Pausa ${m.cfg.brk}m • Lav. ${minToHHMM(m.workedMin)})`
       : 'Riposo / Nessun turno ordinario';
 
+    const extraText = (m.extraWorked > 0 && Array.isArray(m.cfg.extra))
+      ? ' • Rientri: ' + m.cfg.extra.filter(iv => iv.start && iv.end).map(iv => iv.start + '-' + iv.end).join(', ')
+      : '';
     let rightHtml = '';
     if (m.strTot > 0) {
       rightHtml += `<span class="pill-str">+${minToHHMM(m.strTot)} Str.</span>`;
@@ -1061,7 +1104,7 @@ function renderDaysListView() {
     card.innerHTML = `
       <div class="day-left">
         <div class="day-date">${String(d).padStart(2,'0')} ${GIORNI_SETT[dow]} ${tags}</div>
-        <div class="day-hours">${hoursText}</div>
+        <div class="day-hours">${hoursText}${extraText}</div>
       </div>
       <div class="day-right">${rightHtml}</div>
     `;
@@ -1312,6 +1355,47 @@ function renderSummaryAndAnnual() {
 }
 
 // MODAL LOGIC
+const MAX_EXTRA = 4;
+function readExtraRows(raw) {
+  const rows = Array.from(document.querySelectorAll('#extraRows .extra-row')).map(r => ({
+    start: r.querySelector('.extraStart').value,
+    end: r.querySelector('.extraEnd').value
+  }));
+  return raw ? rows : rows.filter(iv => iv.start && iv.end);
+}
+function renderExtraRows(list) {
+  const box = document.getElementById('extraRows');
+  box.innerHTML = '';
+  const rows = (list && list.length) ? list.slice(0, MAX_EXTRA) : [{ start: '', end: '' }];
+  rows.forEach((iv, i) => {
+    const row = document.createElement('div');
+    row.className = 'extra-row';
+    row.innerHTML = `<div class="form-group"><label>Ingresso ${i + 1}</label><input type="time" class="extraStart"></div>` +
+      `<div class="form-group"><label>Uscita ${i + 1}</label><input type="time" class="extraEnd"></div>` +
+      `<button type="button" class="btn-del-extra" aria-label="Elimina rientro">&times;</button>`;
+    row.querySelector('.extraStart').value = iv.start || '';
+    row.querySelector('.extraEnd').value = iv.end || '';
+    row.querySelector('.btn-del-extra').addEventListener('click', () => {
+      const cur = readExtraRows(true);
+      cur.splice(i, 1);
+      renderExtraRows(cur);
+      updateLivePreview();
+    });
+    row.querySelectorAll('input').forEach(inp => {
+      inp.addEventListener('input', updateLivePreview);
+      inp.addEventListener('change', updateLivePreview);
+    });
+    box.appendChild(row);
+  });
+  document.getElementById('addExtraBtn').style.display = rows.length >= MAX_EXTRA ? 'none' : '';
+}
+document.getElementById('addExtraBtn').addEventListener('click', () => {
+  const cur = readExtraRows(true);
+  if (cur.length >= MAX_EXTRA) return;
+  cur.push({ start: '', end: '' });
+  renderExtraRows(cur);
+});
+
 function openDayModal(dateObj) {
   editingDateStr = formatDateStr(dateObj);
   const cfg = getDayData(dateObj);
@@ -1328,6 +1412,7 @@ function openDayModal(dateObj) {
   document.getElementById('chkHol').checked = !!cfg.hol;
   document.getElementById('inType').value = cfg.type || 'work';
   document.getElementById('inLeaveKind').value = cfg.leaveKind || 'ord';
+  renderExtraRows(cfg.extra);
 
   updateLivePreview();
   document.getElementById('dayModal').classList.add('open');
@@ -1348,6 +1433,7 @@ function updateLivePreview() {
     hol: document.getElementById('chkHol').checked,
     type: document.getElementById('inType').value,
     leaveKind: document.getElementById('inLeaveKind').value,
+    extra: readExtraRows(),
     modified: true
   };
 
@@ -1356,6 +1442,9 @@ function updateLivePreview() {
   const tr = document.getElementById('timeRow');
   tr.style.opacity = isWork ? '' : '0.4';
   tr.style.pointerEvents = isWork ? '' : 'none';
+  const xb = document.getElementById('extraBox');
+  xb.style.opacity = isWork ? '' : '0.4';
+  xb.style.pointerEvents = isWork ? '' : 'none';
 
   const metrics = computeDayMetrics(dateObj, tempCfg);
   const hint = document.getElementById('repRuleHint');
@@ -1375,6 +1464,7 @@ function updateLivePreview() {
     : '';
   document.getElementById('livePreview').innerHTML = `
     ${typeNote}
+    ${metrics.extraWorked > 0 ? `<div><span>Rientri (tutto straordinario):</span> <b style="color:var(--primary)">${minToHHMM(metrics.extraWorked)}</b></div>` : ''}
     <div><span>Scalate dal recupero:</span> <b style="color:var(--accent)">${metrics.deficitMin > 0 ? '-' + minToHHMM(metrics.deficitMin) : '00:00'}</b></div>
     <div><span>Ore Lavorate / Ordinarie:</span> <b>${minToHHMM(metrics.workedMin)} / ${minToHHMM(metrics.ordMin)}</b></div>
     <div><span>Straordinario Giorno:</span> <b style="color:var(--primary)">${minToHHMM(metrics.strTot)} (Lordo ${fmtEuro(lordoStr)} | Netto ${fmtEuro(calcNetto(lordoStr))})</b></div>
@@ -1439,6 +1529,7 @@ document.getElementById('saveDayBtn').addEventListener('click', () => {
     hol: document.getElementById('chkHol').checked,
     type: document.getElementById('inType').value,
     leaveKind: document.getElementById('inLeaveKind').value,
+    extra: readExtraRows(),
     modified: true
   };
   saveStorage(y, store);
@@ -1543,7 +1634,7 @@ document.getElementById('exportCsvBtn').addEventListener('click', () => {
 `;
     csv += `Ore scalate dal recupero,${minToHHMMSS(s.scaledMin)},Ore a debito,${minToHHMMSS(s.debtOut)},Giorni licenza ordinaria,${s.leaveOrd},Giorni licenza 937,${s.leave937},Giorni licenza parentale,${s.leavePar},Giorni recupero,${s.recupDays}
 `;
-    csv += `Data,Giorno,Orario Flex?,Reperib.?,Festivo?,Ora Inizio,Ora Fine,Pausa (min),Ore Lavorate,Ore Ordinarie,Straord. Fer. Diu.,Straord. Fer.Not/Fes.D,Straord. Fest. Nott.,Reperib. Fer. Diu.,Reperib. Fer.Not/Fes.D,Reperib. Fest. Nott.,Tipo giornata,Ore scalate dal recupero
+    csv += `Data,Giorno,Orario Flex?,Reperib.?,Festivo?,Ora Inizio,Ora Fine,Pausa (min),Ore Lavorate,Ore Ordinarie,Straord. Fer. Diu.,Straord. Fer.Not/Fes.D,Straord. Fest. Nott.,Reperib. Fer. Diu.,Reperib. Fer.Not/Fes.D,Reperib. Fest. Nott.,Tipo giornata,Ore scalate dal recupero,Ore rientri
 `;
 
     const daysInMonth = new Date(currentYear, m + 1, 0).getDate();
@@ -1568,7 +1659,8 @@ document.getElementById('exportCsvBtn').addEventListener('click', () => {
         minToHHMMSS(dm.repFerNot),
         minToHHMMSS(dm.repFesNot),
         dayTypeLabel(dm),
-        minToHHMMSS(dm.deficitMin)
+        minToHHMMSS(dm.deficitMin),
+        minToHHMMSS(dm.extraWorked)
       ].join(',') + '\n';
     }
     csv += '\n';
@@ -1772,7 +1864,7 @@ function buildMonthReport(year, m) {
   rows.push(['TOTALE LORDO (€)', s.totLordo.toFixed(2)]);
   rows.push(['TOTALE NETTO (€)', s.totNetto.toFixed(2)]);
   rows.push([]);
-  rows.push(['Data','Giorno','Flex','Reperib.','Festivo','Inizio','Fine','Pausa','Lavorate','Str. Fer.Diu','Str. Fer.Not/Fes.D','Str. Fes.Not','Rep. Fer.Diu','Rep. Fer.Not/Fes.D','Rep. Fes.Not','Tipo giornata','Ore scalate dal recupero']);
+  rows.push(['Data','Giorno','Flex','Reperib.','Festivo','Inizio','Fine','Pausa','Lavorate','Str. Fer.Diu','Str. Fer.Not/Fes.D','Str. Fes.Not','Rep. Fer.Diu','Rep. Fer.Not/Fes.D','Rep. Fes.Not','Tipo giornata','Ore scalate dal recupero','Ore rientri']);
   const dim = new Date(year, m + 1, 0).getDate();
   for (let d = 1; d <= dim; d++) {
     const dt = new Date(year, m, d);
@@ -1781,17 +1873,17 @@ function buildMonthReport(year, m) {
       dm.cfg.start||'', dm.cfg.end||'', dm.cfg.brk, minToHHMM(dm.workedMin),
       minToHHMM(dm.strFerDiu), minToHHMM(dm.strFerNot), minToHHMM(dm.strFesNot),
       minToHHMM(dm.repFerDiu), minToHHMM(dm.repFerNot), minToHHMM(dm.repFesNot),
-      dayTypeLabel(dm), minToHHMM(dm.deficitMin)]);
+      dayTypeLabel(dm), minToHHMM(dm.deficitMin), minToHHMM(dm.extraWorked)]);
   }
   const csv = rows.map(r => r.join(';')).join('\r\n');
   const dayLines = [];
   for (let d = 1; d <= dim; d++) {
     const dt = new Date(year, m, d);
     const dm = computeDayMetrics(dt);
-    if (dm.strTot > 0 || dm.repTot > 0 || dm.deficitMin > 0 || dm.dayType !== 'work') {
+    if (dm.strTot > 0 || dm.repTot > 0 || dm.deficitMin > 0 || dm.extraWorked > 0 || dm.dayType !== 'work') {
       dayLines.push(`${String(d).padStart(2,'0')}/${String(m+1).padStart(2,'0')} ${GIORNI_SETT[dt.getDay()].slice(0,3)}: ` +
         (dm.dayType !== 'work' ? `${dayTypeLabel(dm)} ` : '') +
-        (dm.strTot > 0 ? `Str ${minToHHMM(dm.strTot)} ` : '') + (dm.deficitMin > 0 ? `Scalate -${minToHHMM(dm.deficitMin)} ` : '') + (dm.repTot > 0 ? `Rep ${minToHHMM(dm.repTot)}` : ''));
+        (dm.strTot > 0 ? `Str ${minToHHMM(dm.strTot)} ` : '') + (dm.extraWorked > 0 ? `(di cui rientri ${minToHHMM(dm.extraWorked)}) ` : '') + (dm.deficitMin > 0 ? `Scalate -${minToHHMM(dm.deficitMin)} ` : '') + (dm.repTot > 0 ? `Rep ${minToHHMM(dm.repTot)}` : ''));
     }
   }
   const body =
