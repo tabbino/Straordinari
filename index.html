@@ -262,7 +262,10 @@
       <h1>Straordinari & Reperibilità</h1>
       <p id="headerSub">Calendario Perpetuo</p>
     </div>
-    <select id="yearSelect" class="year-select"></select>
+    <div style="display:flex;align-items:center;gap:6px;">
+      <button id="syncBtn" hidden title="Sincronizzazione" style="background:rgba(255,255,255,.2);color:#fff;border:none;border-radius:8px;padding:7px 10px;font-size:15px;cursor:pointer;">&#8635;</button>
+      <select id="yearSelect" class="year-select"></select>
+    </div>
   </div>
   <div class="month-nav">
     <button id="prevMonthBtn">&#9664;</button>
@@ -457,6 +460,7 @@
         <div class="form-group"><label>Licenza 937 (giorni a inizio anno)</label><input type="number" id="setLeave937" min="0" step="0.5" inputmode="decimal"></div>
         <div class="form-group"><label>Licenza parentale (giorni previsti, facoltativo)</label><input type="number" id="setLeavePar" min="0" step="0.5" inputmode="decimal"></div>
       </div>
+      <p class="hint" id="leaveCarryNote" style="color:var(--primary);font-weight:600"></p>
       <p class="hint">Valgono per l'anno scelto in alto. In ogni giornata di licenza scegli da quale scalare; il residuo compare nel report di ogni mese.</p>
     </div>
     <div class="summary-box">
@@ -507,9 +511,42 @@
       <div class="form-group"><label>Indirizzo email destinatario</label><input type="email" id="setEmail" placeholder="nome@esempio.it" inputmode="email" autocomplete="email"></div>
       <p class="hint">Il report si genera dal pulsante nella scheda "Annuale & Export" (mese selezionato in alto).</p>
     </div>
+    <div class="summary-box">
+      <h2>Sincronizzazione telefono / PC</h2>
+      <p class="hint" style="margin-top:0">I dati vengono tenuti in un archivio <b>privato</b> su GitHub e allineati da soli ogni volta che apri l'app o salvi qualcosa. Va attivata su ogni dispositivo.</p>
+      <div class="form-group"><label>Archivio dati (es. tabbino/straordinari-dati)</label><input type="text" id="syncRepo" placeholder="utente/nome-archivio" autocapitalize="none" autocomplete="off"></div>
+      <div class="form-group"><label>Token di accesso</label><input type="password" id="syncToken" placeholder="github_pat_..." autocomplete="off"></div>
+      <div class="form-group"><label>Password di cifratura (consigliata)</label><input type="password" id="syncPw" placeholder="scegline una e ricordala" autocomplete="off"></div>
+      <p class="hint" style="margin-top:0">Con la password i dati sono cifrati prima di essere inviati: su GitHub nessuno li può leggere, nemmeno GitHub. Usa la <b>stessa password</b> su tutti i dispositivi. <b>Se la dimentichi i dati sull'archivio non si recuperano</b> (restano comunque su ogni dispositivo).</p>
+      <button class="btn-action btn-export" id="syncSaveBtn">Attiva e sincronizza ora</button>
+      <button class="btn-action btn-danger" id="syncOffBtn">Disattiva su questo dispositivo</button>
+      <div id="syncMsg" class="hint"></div>
+      <details style="margin-top:10px">
+        <summary style="font-size:13px;font-weight:600;cursor:pointer">Come si configura (una volta sola)</summary>
+        <ol class="hint" style="padding-left:18px;line-height:1.5">
+          <li>Su GitHub: <b>+</b> in alto &rarr; <b>New repository</b>. Nome: <b>straordinari-dati</b>. Scegli <b>Private</b> e spunta <b>Add a README file</b>. Create repository.</li>
+          <li>Foto profilo &rarr; <b>Settings</b> &rarr; in fondo <b>Developer settings</b> &rarr; <b>Personal access tokens</b> &rarr; <b>Fine-grained tokens</b> &rarr; <b>Generate new token</b>.</li>
+          <li>Nome a piacere, scadenza lunga (es. 1 anno). <b>Repository access</b>: <i>Only select repositories</i> &rarr; scegli <b>straordinari-dati</b>. <b>Permissions</b> &rarr; <i>Repository permissions</i> &rarr; <b>Contents: Read and write</b>. Generate token e copialo subito.</li>
+          <li>Qui sopra scrivi <b>tuoutente/straordinari-dati</b>, incolla il token e premi <b>Attiva</b>.</li>
+          <li>Sull'altro dispositivo ripeti solo il punto 4 (stesso archivio, stesso token).</li>
+        </ol>
+        <p class="hint">Token e password restano solo su questo dispositivo e non finiscono nei backup. Per cambiare la password: elimina il file data.json dall'archivio, poi attiva di nuovo la sincronizzazione sul dispositivo che ha i dati più completi. Se non si apre l'app per giorni, alla riapertura i due dispositivi si uniscono: per ogni giorno vince la modifica più recente.</p>
+      </details>
+    </div>
     <button class="btn-action btn-export" id="saveSettingsBtn">Salva impostazioni</button>
     <button class="btn-action btn-danger" id="defaultSettingsBtn">Ripristina valori predefiniti</button>
     <div id="settingsMsg" class="hint" style="text-align:center;"></div>
+  </div>
+</div>
+
+<!-- MODAL NUOVO ANNO: ACCREDITO LICENZE -->
+<div class="modal-backdrop" id="newYearModal">
+  <div class="modal">
+    <div class="modal-header"><h3 id="nyTitle">Nuovo anno</h3></div>
+    <p class="hint" style="margin:0 0 12px;font-size:13px;" id="nyText"></p>
+    <div id="nyRows"></div>
+    <button type="button" class="btn-save" id="nyOkBtn">Carica le licenze</button>
+    <button type="button" class="btn-reset-day" id="nyLaterBtn">Più tardi</button>
   </div>
 </div>
 
@@ -608,7 +645,7 @@
 // TARIFFE E ALIQUOTE (modificabili da Impostazioni, salvate in localStorage)
 const DEFAULT_RATES = { ferDiu: 14.97, ferNot: 16.93, fesNot: 19.53, previdenza: 0.0915, irpef: 0.35 };
 const RATES = Object.assign({}, DEFAULT_RATES);
-let SETTINGS = { email: '', name: '', opening: null };
+let SETTINGS = { email: '', name: '', opening: null, leaveCredit: { ord: 0, l937: 0, par: 0 } };
 // Orario flessibile predefinito (modificabile da Impostazioni; ogni giorno resta modificabile a mano)
 const DEFAULT_FLEX = { start: '07:00', end: '15:30', brk: 30, friStart: '07:00', friEnd: '11:00', days: [1, 3], from: 9, to: 4 };
 // Santo Patrono locale (modificabile da Impostazioni): giorno e mese, predefinito 29 giugno
@@ -624,6 +661,10 @@ function loadSettings() {
     });
     if (typeof raw.email === 'string') SETTINGS.email = raw.email;
     if (typeof raw.name === 'string') SETTINGS.name = raw.name.slice(0, 40);
+    if (raw.leaveCredit && typeof raw.leaveCredit === 'object') {
+      const lc = raw.leaveCredit;
+      SETTINGS.leaveCredit = { ord: Math.max(0, Number(lc.ord) || 0), l937: Math.max(0, Number(lc.l937) || 0), par: Math.max(0, Number(lc.par) || 0) };
+    }
     const op = raw.opening;
     if (op && typeof op === 'object' && typeof op.hhmm === 'string' && Number.isInteger(op.year) && op.year >= 2000 && op.year <= 2100 && Number.isInteger(op.month) && op.month >= 0 && op.month <= 11) {
       SETTINGS.opening = { hhmm: op.hhmm, year: op.year, month: op.month };
@@ -650,10 +691,12 @@ function loadSettings() {
 function saveSettings() {
   localStorage.setItem('sr_settings', JSON.stringify({
     ferDiu: RATES.ferDiu, ferNot: RATES.ferNot, fesNot: RATES.fesNot,
-    previdenza: RATES.previdenza, irpef: RATES.irpef, email: SETTINGS.email, name: SETTINGS.name, opening: SETTINGS.opening,
+    previdenza: RATES.previdenza, irpef: RATES.irpef, email: SETTINGS.email, name: SETTINGS.name, opening: SETTINGS.opening, leaveCredit: SETTINGS.leaveCredit,
     patron: { on: PATRON.on, day: PATRON.day, month: PATRON.month },
-    flex: { start: FLEX.start, end: FLEX.end, brk: FLEX.brk, friStart: FLEX.friStart, friEnd: FLEX.friEnd, days: FLEX.days, from: FLEX.from, to: FLEX.to }
+    flex: { start: FLEX.start, end: FLEX.end, brk: FLEX.brk, friStart: FLEX.friStart, friEnd: FLEX.friEnd, days: FLEX.days, from: FLEX.from, to: FLEX.to },
+    _ts: Date.now()
   }));
+  if (typeof scheduleSync === 'function') scheduleSync();
 }
 loadSettings();
 
@@ -783,8 +826,31 @@ function loadStorage(year) {
   return raw ? JSON.parse(raw) : { days: {}, paidStr: {} };
 }
 
+function stampStore(old, nw) {
+  const ts = Date.now();
+  old = old || {};
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const diffMap = (oMap, nMap, tsMap) => {
+    const out = Object.assign({}, tsMap || {});
+    new Set([...Object.keys(oMap || {}), ...Object.keys(nMap || {})]).forEach(k => {
+      if (!same((oMap || {})[k], (nMap || {})[k])) out[k] = ts;
+    });
+    return out;
+  };
+  nw.dts = diffMap(old.days, nw.days, old.dts);
+  nw.pts = diffMap(old.paidStr, nw.paidStr, old.pts);
+  const SPECIAL = ['days', 'paidStr', 'dts', 'pts', 'ots'];
+  const oo = {}, nn = {};
+  Object.keys(old).forEach(k => { if (!SPECIAL.includes(k)) oo[k] = old[k]; });
+  Object.keys(nw).forEach(k => { if (!SPECIAL.includes(k)) nn[k] = nw[k]; });
+  nw.ots = diffMap(oo, nn, old.ots);
+}
 function saveStorage(year, data) {
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem(`sr_data_${year}`) || '{}') || {}; } catch (e) {}
+  stampStore(old, data);
   localStorage.setItem(`sr_data_${year}`, JSON.stringify(data));
+  if (typeof scheduleSync === 'function') scheduleSync();
 }
 
 function getDayData(dateObj) {
@@ -1220,9 +1286,18 @@ function autoCarry(year, depth = 0) {
 function getAllYearSummaries(year, depth = 0) {
   const list = [];
   const allot = (loadStorage(year).leave) || {};
-  const aOrd = Number(allot.ord) || 0;
-  const a937 = Number(allot.l937) || 0;
-  const aPar = Number(allot.par) || 0;
+  let cOrd = 0, c937 = 0, cPar = 0;
+  let aOrd = Number(allot.ord) || 0;
+  let a937 = Number(allot.l937) || 0;
+  let aPar = Number(allot.par) || 0;
+  const prevAl = (loadStorage(year - 1).leave) || {};
+  const prevHas = (Number(prevAl.ord) || 0) > 0 || (Number(prevAl.l937) || 0) > 0 || (Number(prevAl.par) || 0) > 0;
+  if (allot.carryPrev !== false && prevHas && depth < 6) {
+    const pr = getAllYearSummaries(year - 1, depth + 1)[11];
+    if (pr.leaveOrdAllot > 0) { cOrd = pr.leaveOrdRem; aOrd += cOrd; }
+    if (pr.leave937Allot > 0) { c937 = pr.leave937Rem; a937 += c937; }
+    if (pr.leaveParAllot > 0) { cPar = pr.leaveParRem; aPar += cPar; }
+  }
   const op = openingBalance();
   let carry = autoCarry(year, depth) || { d: 0, n: 0, f: 0, debt: 0 };
   let usedOrd = 0, used937 = 0, usedPar = 0;
@@ -1233,6 +1308,7 @@ function getAllYearSummaries(year, depth = 0) {
     used937 += s.leave937;
     usedPar += s.leavePar;
     s.leaveOrdAllot = aOrd; s.leave937Allot = a937; s.leaveParAllot = aPar;
+    s.leaveOrdCarry = cOrd; s.leave937Carry = c937; s.leaveParCarry = cPar;
     s.leaveOrdUsed = usedOrd; s.leave937Used = used937; s.leaveParUsed = usedPar;
     s.leaveOrdRem = aOrd - usedOrd; s.leave937Rem = a937 - used937; s.leaveParRem = aPar - usedPar;
     list.push(s);
@@ -1274,9 +1350,9 @@ function renderMonthReport(s) {
 
       <div class="rep-title" style="color:#166534">Licenze e recuperi</div>
       <div class="rep-line"><span>Giorni di recupero nel mese</span><b>${s.recupDays}</b></div>
-      <div class="rep-line"><span>Licenza ordinaria: usati nel mese / residuo</span><b style="${s.leaveOrdRem < 0 ? 'color:#b91c1c' : ''}">${s.leaveOrd} / ${fmtDays(s.leaveOrdRem)} (su ${fmtDays(s.leaveOrdAllot)})</b></div>
-      <div class="rep-line"><span>Licenza parentale: usati nel mese / ${s.leaveParAllot > 0 ? 'residuo' : 'totale anno'}</span><b>${s.leavePar} / ${s.leaveParAllot > 0 ? fmtDays(s.leaveParRem) + ' (su ' + fmtDays(s.leaveParAllot) + ')' : s.leaveParUsed}</b></div>
-      <div class="rep-line"><span>Licenza 937: usati nel mese / residuo</span><b style="${s.leave937Rem < 0 ? 'color:#b91c1c' : ''}">${s.leave937} / ${fmtDays(s.leave937Rem)} (su ${fmtDays(s.leave937Allot)})</b></div>
+      <div class="rep-line"><span>Licenza ordinaria: usati nel mese / residuo</span><b style="${s.leaveOrdRem < 0 ? 'color:#b91c1c' : ''}">${s.leaveOrd} / ${fmtDays(s.leaveOrdRem)} (su ${fmtDays(s.leaveOrdAllot)}${s.leaveOrdCarry ? ', di cui ' + fmtDays(s.leaveOrdCarry) + ' riportati' : ''})</b></div>
+      <div class="rep-line"><span>Licenza parentale: usati nel mese / ${s.leaveParAllot > 0 ? 'residuo' : 'totale anno'}</span><b>${s.leavePar} / ${s.leaveParAllot > 0 ? fmtDays(s.leaveParRem) + ' (su ' + fmtDays(s.leaveParAllot) + (s.leaveParCarry ? ', di cui ' + fmtDays(s.leaveParCarry) + ' riportati' : '') + ')' : s.leaveParUsed}</b></div>
+      <div class="rep-line"><span>Licenza 937: usati nel mese / residuo</span><b style="${s.leave937Rem < 0 ? 'color:#b91c1c' : ''}">${s.leave937} / ${fmtDays(s.leave937Rem)} (su ${fmtDays(s.leave937Allot)}${s.leave937Carry ? ', di cui ' + fmtDays(s.leave937Carry) + ' riportati' : ''})</b></div>
 
       <div class="rep-title" style="color:var(--purple)">Reperibilità</div>
       <div class="rep-line"><span>Turni inseriti</span><b>${s.repCount}</b></div>
@@ -1677,7 +1753,7 @@ document.getElementById('exportCsvBtn').addEventListener('click', () => {
 
 document.getElementById('resetYearBtn').addEventListener('click', () => {
   if (confirm(`Vuoi davvero cancellare tutte le modifiche salvate per l'anno ${currentYear}?`)) {
-    localStorage.removeItem(`sr_data_${currentYear}`);
+    saveStorage(currentYear, { days: {}, paidStr: {} });
     refreshAll();
   }
 });
@@ -1738,6 +1814,17 @@ function fillLeaveForm() {
   document.getElementById('setLeave937').value = (lv.l937 === undefined ? '' : lv.l937);
   document.getElementById('setLeavePar').value = (lv.par === undefined ? '' : lv.par);
   document.getElementById('leaveYearLbl').textContent = currentYear;
+  const note = document.getElementById('leaveCarryNote');
+  if (note) {
+    const pl = (loadStorage(currentYear - 1).leave) || {};
+    const has = (Number(pl.ord) || 0) > 0 || (Number(pl.l937) || 0) > 0 || (Number(pl.par) || 0) > 0;
+    if (has && lv.carryPrev !== false) {
+      const pr = getAllYearSummaries(currentYear - 1)[11];
+      note.textContent = 'Il residuo del ' + (currentYear - 1) + ' si somma in automatico (ordinaria ' + nyFmt(pr.leaveOrdAllot > 0 ? pr.leaveOrdRem : 0) + ', 937 ' + nyFmt(pr.leave937Allot > 0 ? pr.leave937Rem : 0) + ', parentale ' + nyFmt(pr.leaveParAllot > 0 ? pr.leaveParRem : 0) + ' giorni): qui scrivi solo i giorni nuovi.';
+      const tot = getAllYearSummaries(currentYear)[0];
+      note.textContent += ' Disponibili nel ' + currentYear + ': ordinaria ' + nyFmt(tot.leaveOrdAllot) + ', 937 ' + nyFmt(tot.leave937Allot) + ', parentale ' + nyFmt(tot.leaveParAllot) + ' giorni.';
+    } else note.textContent = '';
+  }
 }
 function fillOpeningForm() {
   const ms = document.getElementById('setOpenMonth'), ys = document.getElementById('setOpenYear');
@@ -1808,7 +1895,7 @@ document.getElementById('saveSettingsBtn').addEventListener('click', () => {
   SETTINGS.opening = openRaw === '' ? null : { hhmm: openRaw, year: Number(document.getElementById('setOpenYear').value), month: Number(document.getElementById('setOpenMonth').value) };
   const lvStore = loadStorage(currentYear);
   if (!lvStore.days) lvStore.days = {};
-  lvStore.leave = { ord: lvOrd, l937: lv937, par: lvPar };
+  lvStore.leave = Object.assign({}, lvStore.leave || {}, { ord: lvOrd, l937: lv937, par: lvPar });
   saveStorage(currentYear, lvStore);
   SETTINGS.email = email;
   SETTINGS.name = document.getElementById('setName').value.trim().slice(0, 40);
@@ -1896,9 +1983,9 @@ Compenso sulle ore pagate - Lordo: ${fmtEuro(s.lordoStr)} - Netto: ${fmtEuro(s.n
 
 LICENZE E RECUPERI
 Giorni di recupero: ${s.recupDays}
-Licenza ordinaria: usati ${s.leaveOrd}, residuo ${fmtDays(s.leaveOrdRem)} su ${fmtDays(s.leaveOrdAllot)}
+Licenza ordinaria: usati ${s.leaveOrd}, residuo ${fmtDays(s.leaveOrdRem)} su ${fmtDays(s.leaveOrdAllot)}${s.leaveOrdCarry ? ' (di cui ' + fmtDays(s.leaveOrdCarry) + ' riportati)' : ''}
 Licenza parentale: usati ${s.leavePar}, totale anno ${s.leaveParUsed}${s.leaveParAllot > 0 ? ', residuo ' + fmtDays(s.leaveParRem) + ' su ' + fmtDays(s.leaveParAllot) : ''}
-Licenza 937: usati ${s.leave937}, residuo ${fmtDays(s.leave937Rem)} su ${fmtDays(s.leave937Allot)}
+Licenza 937: usati ${s.leave937}, residuo ${fmtDays(s.leave937Rem)} su ${fmtDays(s.leave937Allot)}${s.leave937Carry ? ' (di cui ' + fmtDays(s.leave937Carry) + ' riportati)' : ''}
 
 REPERIBILITA
 Turni: ${s.repCount} - Totale: ${minToHHMM(s.repTot)}
@@ -2024,10 +2111,270 @@ document.getElementById('backupFile').addEventListener('change', (e) => {
   reader.readAsText(f);
 });
 
+// SINCRONIZZAZIONE (archivio privato GitHub, API Contents)
+const SYNC_KEY = 'sr_sync';
+const SYNC_FILE = 'data.json';
+function getSyncCfg() {
+  try { const c = JSON.parse(localStorage.getItem(SYNC_KEY) || 'null'); return (c && c.repo && c.token) ? c : null; } catch (e) { return null; }
+}
+function canon(v) {
+  if (Array.isArray(v)) return '[' + v.map(canon).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + canon(v[k])).join(',') + '}';
+  return JSON.stringify(v);
+}
+function mergeMap(lv, rv, lt, rt) {
+  lv = lv || {}; rv = rv || {}; lt = lt || {}; rt = rt || {};
+  const vals = {}, ts = {};
+  new Set([...Object.keys(lv), ...Object.keys(rv), ...Object.keys(lt), ...Object.keys(rt)]).forEach(k => {
+    const a = lt[k] || 0, b = rt[k] || 0;
+    let useR;
+    if (b > a) useR = true; else if (a > b) useR = false; else useR = !(k in lv);
+    const v = useR ? rv[k] : lv[k];
+    if (v !== undefined) vals[k] = v;
+    if (a || b) ts[k] = Math.max(a, b);
+  });
+  return { vals, ts };
+}
+function mergeYear(l, r) {
+  l = l || {}; r = r || {};
+  const d = mergeMap(l.days, r.days, l.dts, r.dts);
+  const p = mergeMap(l.paidStr, r.paidStr, l.pts, r.pts);
+  const SPECIAL = ['days', 'paidStr', 'dts', 'pts', 'ots'];
+  const pick = o => { const x = {}; Object.keys(o).forEach(k => { if (!SPECIAL.includes(k)) x[k] = o[k]; }); return x; };
+  const o = mergeMap(pick(l), pick(r), l.ots, r.ots);
+  if (l.leave && r.leave && ((l.ots || {}).leave || 0) === ((r.ots || {}).leave || 0) && canon(l.leave) !== canon(r.leave)) {
+    const lf = {}; new Set([...Object.keys(l.leave), ...Object.keys(r.leave)]).forEach(k => {
+      const a = l.leave[k], b = r.leave[k];
+      lf[k] = (typeof a === 'number' || typeof b === 'number') ? Math.max(Number(a) || 0, Number(b) || 0) : (a || b);
+    });
+    o.vals.leave = lf;
+  }
+  return Object.assign({}, o.vals, { days: d.vals, paidStr: p.vals, dts: d.ts, pts: p.ts, ots: o.ts });
+}
+function mergeSettings(l, r) {
+  if (!l) return r; if (!r) return l;
+  return ((r._ts || 0) > (l._ts || 0)) ? r : l;
+}
+function b64enc(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = ''; for (let i = 0; i < bytes.length; i += 8192) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+  return btoa(bin);
+}
+function b64dec(b64) {
+  const bin = atob(b64.replace(/\s/g, ''));
+  return new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0)));
+}
+let keyCache = { pw: null, salt: null, key: null };
+async function deriveKey(pw, saltB64) {
+  if (keyCache.pw === pw && keyCache.salt === saltB64) return keyCache.key;
+  const salt = Uint8Array.from(atob(saltB64), c => c.charCodeAt(0));
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+  const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 250000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  keyCache = { pw, salt: saltB64, key };
+  return key;
+}
+function u8ToB64(u8) { let b = ''; for (let i = 0; i < u8.length; i += 8192) b += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(b); }
+async function encryptData(data, pw) {
+  let saltB64 = (keyCache.pw === pw && keyCache.salt) ? keyCache.salt : u8ToB64(crypto.getRandomValues(new Uint8Array(16)));
+  const key = await deriveKey(pw, saltB64);
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(JSON.stringify(data))));
+  return { app: 'straordinari-reperibilita', version: 3, enc: true, salt: saltB64, iv: u8ToB64(iv), ct: u8ToB64(ct) };
+}
+async function decryptData(obj, pw) {
+  try {
+    const key = await deriveKey(pw, obj.salt);
+    const iv = Uint8Array.from(atob(obj.iv), c => c.charCodeAt(0));
+    const ct = Uint8Array.from(atob(obj.ct), c => c.charCodeAt(0));
+    const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct);
+    return JSON.parse(new TextDecoder().decode(pt));
+  } catch (e) { throw { pw: 'wrong' }; }
+}
+function ghFetch(cfg, path, opt) {
+  opt = opt || {};
+  return fetch('https://api.github.com/repos/' + cfg.repo + path, Object.assign({ cache: 'no-store' }, opt, {
+    headers: Object.assign({ 'Authorization': 'Bearer ' + cfg.token, 'Accept': 'application/vnd.github+json' }, opt.headers || {})
+  }));
+}
+function showSyncMsg(t, ok) {
+  const el = document.getElementById('syncMsg');
+  if (el) { el.textContent = t; el.style.color = ok ? 'var(--success)' : '#b91c1c'; }
+}
+function setSyncBtn(state) {
+  const b = document.getElementById('syncBtn');
+  if (!b) return;
+  b.hidden = !getSyncCfg();
+  b.textContent = state === 'busy' ? '…' : (state === 'err' ? '⚠' : '↻');
+}
+let syncBusy = false, syncTimer = null;
+function scheduleSync() {
+  if (!getSyncCfg()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => syncNow(false), 2500);
+}
+function syncErrText(e) {
+  if (e && e.pw === 'need') return 'L\'archivio è cifrato: inserisci la password di cifratura.';
+  if (e && e.pw === 'wrong') return 'Password di cifratura errata (o file danneggiato). Nessun dato è stato modificato.';
+  if (e && e.http === 401) return 'Token non valido o scaduto: creane uno nuovo.';
+  if (e && e.http === 403) return 'Il token non ha i permessi (serve Contents: Read and write).';
+  if (e && e.http === 404) return 'Archivio non trovato: controlla il nome e che il token abbia accesso a quell\'archivio.';
+  if (e && e.http) return 'Errore GitHub ' + e.http + '.';
+  return 'Nessuna connessione: i dati restano su questo dispositivo e si allineano appena possibile.';
+}
+async function syncNow(manual) {
+  const cfg = getSyncCfg();
+  if (!cfg) { setSyncBtn(); return false; }
+  if (syncBusy) return false;
+  syncBusy = true; setSyncBtn('busy');
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let remoteData = {}, sha = null, remoteEnc = false;
+      const r = await ghFetch(cfg, '/contents/' + SYNC_FILE);
+      if (r.status === 200) {
+        const j = await r.json();
+        sha = j.sha;
+        const obj = JSON.parse(b64dec(j.content));
+        if (obj && obj.app === 'straordinari-reperibilita' && obj.enc) {
+          if (!cfg.pw) throw { pw: 'need' };
+          remoteData = await decryptData(obj, cfg.pw); remoteEnc = true;
+        } else if (obj && obj.app === 'straordinari-reperibilita' && obj.data) remoteData = obj.data;
+      } else if (r.status !== 404) {
+        throw { http: r.status };
+      }
+      const local = buildBackup().data;
+      const merged = {};
+      new Set([...Object.keys(local), ...Object.keys(remoteData)]).forEach(k => {
+        merged[k] = (k === 'sr_settings') ? mergeSettings(local[k], remoteData[k]) : mergeYear(local[k], remoteData[k]);
+      });
+      let changedLocal = false, settingsChanged = false;
+      Object.keys(merged).forEach(k => {
+        if (canon(merged[k]) !== canon(local[k])) {
+          localStorage.setItem(k, JSON.stringify(merged[k]));
+          changedLocal = true; if (k === 'sr_settings') settingsChanged = true;
+        }
+      });
+      let pushed = false;
+      if (canon(merged) !== canon(remoteData) || (cfg.pw && !remoteEnc && sha)) {
+        const payload = cfg.pw ? await encryptData(merged, cfg.pw) : { app: 'straordinari-reperibilita', version: 2, exported: new Date().toISOString(), data: merged };
+        const body = { message: 'sync ' + new Date().toISOString(), content: b64enc(JSON.stringify(payload)) };
+        if (sha) body.sha = sha;
+        const w = await ghFetch(cfg, '/contents/' + SYNC_FILE, { method: 'PUT', body: JSON.stringify(body) });
+        if (w.status === 409 || w.status === 422) continue; // qualcuno ha scritto nel frattempo: riprova
+        if (w.status !== 200 && w.status !== 201) throw { http: w.status };
+        pushed = true;
+      }
+      if (changedLocal) {
+        if (settingsChanged) { loadSettings(); fillSettingsForm(); applyRateLabels(); applyFlexLabels(); }
+        refreshAll();
+      }
+      const hh = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+      setTimeout(checkNewYear, 0);
+      showSyncMsg('Sincronizzato alle ' + hh + (changedLocal ? ' (ricevuti dati dall\'altro dispositivo)' : '') + (pushed ? ' (inviati)' : ''), true);
+      setSyncBtn('ok');
+      return true;
+    }
+    throw { http: 409 };
+  } catch (e) {
+    showSyncMsg(syncErrText(e), false);
+    setSyncBtn('err');
+    return false;
+  } finally {
+    syncBusy = false;
+  }
+}
+function fillSyncForm() {
+  const c = getSyncCfg();
+  document.getElementById('syncRepo').value = c ? c.repo : '';
+  document.getElementById('syncToken').value = c ? c.token : '';
+  document.getElementById('syncPw').value = c ? (c.pw || '') : '';
+  setSyncBtn();
+}
+document.getElementById('syncSaveBtn').addEventListener('click', async () => {
+  let repo = document.getElementById('syncRepo').value.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/\/+$/, '');
+  const token = document.getElementById('syncToken').value.trim();
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo) || !token) { showSyncMsg('Scrivi l\'archivio nel formato utente/nome e incolla il token.', false); return; }
+  const cfg = { repo, token, pw: document.getElementById('syncPw').value };
+  showSyncMsg('Controllo accesso...', true);
+  try {
+    const r = await ghFetch(cfg, '');
+    if (r.status !== 200) throw { http: r.status };
+    const info = await r.json();
+    if (!info.private) { showSyncMsg('Questo archivio è PUBBLICO: chiunque potrebbe leggere i tuoi dati. Creane uno Privato.', false); return; }
+  } catch (e) { showSyncMsg(syncErrText(e), false); return; }
+  localStorage.setItem(SYNC_KEY, JSON.stringify(cfg));
+  setSyncBtn();
+  await syncNow(true);
+});
+document.getElementById('syncOffBtn').addEventListener('click', () => {
+  localStorage.removeItem(SYNC_KEY);
+  document.getElementById('syncToken').value = '';
+  document.getElementById('syncPw').value = '';
+  setSyncBtn();
+  showSyncMsg('Sincronizzazione disattivata su questo dispositivo (i dati restano qui e sull\'archivio).', true);
+});
+document.getElementById('syncBtn').addEventListener('click', () => syncNow(true));
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(false); });
+window.addEventListener('online', () => syncNow(false));
+setInterval(() => { if (document.visibilityState === 'visible') syncNow(false); }, 60000);
+
+// NUOVO ANNO: messaggio per caricare i giorni di licenza (si sommano al residuo dell'anno prima)
+let nyDismissed = false;
+function nyFmt(n) { return String(Math.round(n * 10) / 10).replace('.', ','); }
+function checkNewYear() {
+  try {
+    if (nyDismissed || document.getElementById('newYearModal').classList.contains('open')) return;
+    const now = new Date();
+    const T = (now.getMonth() === 11 && now.getDate() >= 20) ? now.getFullYear() + 1 : now.getFullYear(); // dal 20/12 si prepara l'anno dopo
+    const cur = (loadStorage(T).leave) || {};
+    if (cur.credited) return;
+    if ((Number(cur.ord) || 0) > 0 || (Number(cur.l937) || 0) > 0) return; // già impostate a mano
+    const prevLv = (loadStorage(T - 1).leave) || {};
+    if (!((Number(prevLv.ord) || 0) > 0 || (Number(prevLv.l937) || 0) > 0)) return; // niente anno precedente
+    const prev = getAllYearSummaries(T - 1)[11];
+    const rem = {
+      ord: prev.leaveOrdAllot > 0 ? prev.leaveOrdRem : 0,
+      l937: prev.leave937Allot > 0 ? prev.leave937Rem : 0,
+      par: prev.leaveParAllot > 0 ? prev.leaveParRem : 0
+    };
+    const rows = [['ord', 'Licenza ordinaria'], ['l937', 'Licenza 937'], ['par', 'Licenza parentale (facoltativa)']];
+    document.getElementById('nyTitle').textContent = 'Licenze ' + T;
+    document.getElementById('nyText').textContent = 'Carica i giorni di licenza del ' + T + '. Si sommano in automatico al residuo che ti resta del ' + (T - 1) + ' (il residuo si aggiorna da solo se prendi altri giorni).';
+    document.getElementById('nyRows').innerHTML = rows.map(r =>
+      '<div class="form-group"><label>' + r[1] + ' - residuo ' + (T - 1) + ' ora: <b>' + nyFmt(rem[r[0]]) + '</b> gg</label>' +
+      '<input type="number" id="ny_' + r[0] + '" min="0" step="0.5" inputmode="decimal" placeholder="0" value="">' +
+      '<div class="hint" id="nyTot_' + r[0] + '"></div></div>').join('');
+    const upd = () => rows.forEach(r => {
+      const v = parseFloat(String(document.getElementById('ny_' + r[0]).value).replace(',', '.')) || 0;
+      document.getElementById('nyTot_' + r[0]).textContent = 'Totale ' + T + ' (con residuo di ora): ' + nyFmt(rem[r[0]] + v) + ' giorni';
+    });
+    rows.forEach(r => document.getElementById('ny_' + r[0]).addEventListener('input', upd));
+    upd();
+    document.getElementById('nyOkBtn').onclick = () => {
+      const num = id => Math.max(0, parseFloat(String(document.getElementById(id).value).replace(',', '.')) || 0);
+      const addOrd = num('ny_ord'), add937 = num('ny_l937'), addPar = num('ny_par');
+      const st = loadStorage(T);
+      if (!st.days) st.days = {};
+      st.leave = Object.assign({}, st.leave || {}, { ord: addOrd, l937: add937, par: addPar, credited: true, carryPrev: true });
+      saveStorage(T, st);
+      SETTINGS.leaveCredit = { ord: addOrd, l937: add937, par: addPar };
+      saveSettings();
+      document.getElementById('newYearModal').classList.remove('open');
+      fillLeaveForm(); refreshAll();
+    };
+    document.getElementById('nyLaterBtn').onclick = () => {
+      nyDismissed = true;
+      document.getElementById('newYearModal').classList.remove('open');
+    };
+    document.getElementById('newYearModal').classList.add('open');
+  } catch (e) {}
+}
+
 fillSettingsForm();
+fillSyncForm();
 applyRateLabels();
 applyFlexLabels();
 refreshAll();
+(getSyncCfg() ? syncNow(false).then(checkNewYear, checkNewYear) : checkNewYear());
 </script>
 </body>
 </html>
