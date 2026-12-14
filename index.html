@@ -960,7 +960,7 @@ function minToHHMMSS(mins) {
 // Calcolo dettagliato del singolo giorno (Straordinari + Reperibilità con riduzione -5 min)
 function computeDayMetrics(dateObj, customCfg = null) {
   const cfg = customCfg || getDayData(dateObj);
-  const dayType = cfg.type || 'work'; // work | isolato (servizio isolato, solo etichetta) | leave (licenza) | recup (recupero)
+  const dayType = cfg.type || 'work'; // work | isolato (servizio isolato: orario principale non è straordinario) | leave (licenza) | recup (recupero)
   const isLeave = dayType === 'leave';
   const isRecup = dayType === 'recup';
   const dow = dateObj.getDay();
@@ -1014,13 +1014,18 @@ function computeDayMetrics(dateObj, customCfg = null) {
   };
 
   // Turno principale: la pausa e le ore ordinarie si scalano dall'inizio, il resto è straordinario
+  // Servizio isolato: l'orario principale NON genera straordinario (si paga altrove);
+  // è straordinario solo quanto scritto nella tabella "Straordinario nel servizio isolato".
+  const isIso = cfg.type === 'isolato';
   const covered = new Set();
+  const mainSet = new Set();
   let mainWorked = 0;
   if (mainValid) {
     if (eMin <= sMin) eMin += 1440; // attraversa mezzanotte
     mainWorked = Math.max(0, eMin - sMin - (Number(cfg.brk) || 0));
-    for (let m = sMin; m < eMin; m++) covered.add(m);
-    if (mainWorked > ordMin) {
+    if (isIso) { for (let m = sMin; m < eMin; m++) mainSet.add(m); }
+    else for (let m = sMin; m < eMin; m++) covered.add(m);
+    if (!isIso && mainWorked > ordMin) {
       let ordToConsume = ordMin + (Number(cfg.brk) || 0);
       for (let m = sMin; m < eMin; m++) {
         if (ordToConsume > 0) { ordToConsume--; continue; }
@@ -1031,7 +1036,7 @@ function computeDayMetrics(dateObj, customCfg = null) {
 
   // Rientri: tutte le ore sono straordinario, classificate per fascia oraria
   // (i minuti già compresi nel turno principale o in un altro rientro non si contano due volte)
-  let extraWorked = 0, extraIso = 0, extraEcc = 0;
+  let extraWorked = 0, extraIso = 0, extraEcc = 0, extraInsideMain = 0;
   if (!isLeave && !isRecup && Array.isArray(cfg.extra)) {
     cfg.extra.forEach(iv => {
       const s2 = timeToMin(iv && iv.start);
@@ -1042,18 +1047,19 @@ function computeDayMetrics(dateObj, customCfg = null) {
         if (covered.has(m)) continue;
         covered.add(m);
         extraWorked++;
+        if (isIso && mainSet.has(m)) extraInsideMain++; // dentro il servizio: non va sommato due volte alle ore lavorate
         if (iv && iv.tag === 'iso') extraIso++; else if (iv && iv.tag === 'ecc') extraEcc++;
         classify(m);
       }
     });
   }
-  workedMin = mainWorked + extraWorked;
+  workedMin = isIso ? mainWorked + extraWorked - extraInsideMain : mainWorked + extraWorked;
 
   // Ore in meno rispetto all'orario ordinario (o recupero dell'intera giornata): da scalare dallo straordinario
   let deficitMin = 0;
   if (ordMin > 0) {
     if (isRecup) deficitMin = ordMin;
-    else if (!isLeave && mainValid && mainWorked < ordMin) deficitMin = ordMin - mainWorked;
+    else if (!isLeave && !isIso && mainValid && mainWorked < ordMin) deficitMin = ordMin - mainWorked;
   }
 
   // 2. REPERIBILITÀ (Turno 08:00 - 08:00, 1h ogni 12h)
@@ -1530,7 +1536,7 @@ function renderExtraRows(list) {
   box.innerHTML = '';
   const isoMode = document.getElementById('inType').value === 'isolato';
   document.getElementById('extraTitle').textContent = isoMode
-    ? 'Straordinario nel servizio isolato (tutte le ore sono straordinario)'
+    ? 'Straordinario nel servizio isolato (solo queste ore contano come straordinario; l\'orario del servizio no)'
     : 'Rientri nella giornata (tutte le ore sono straordinario)';
   document.getElementById('addExtraBtn').textContent = isoMode ? '+ Aggiungi un altro orario' : '+ Aggiungi un altro rientro';
   const rows = (list && list.length) ? list.slice(0, MAX_EXTRA) : [{ start: '', end: '', tag: isoMode ? 'iso' : undefined }];
